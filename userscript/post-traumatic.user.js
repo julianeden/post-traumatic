@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Post-Traumatic
 // @namespace    https://github.com/julianeden/post-traumatic
-// @version      1.5.16
+// @version      1.5.17
 // @description  Makes the Traumasoft schedule usable on a phone: an agenda of your shifts with crew, a one-day pager with open-shift filters and a per-person calendar for the unit views, and a remembered login username.
 // @author       Julian Eden
 // @match        *://*.traumasoft.com/*
@@ -2600,6 +2600,39 @@ html[data-tsm-page="punch"] .tsm-shift-empty td:last-child::before {
   font-style: italic;
 }
 
+/* the vehicle the site lists once you are punched in */
+html[data-tsm-page="punch"] .tsm-punch-vehicle {
+  padding: 12px 16px 14px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+}
+
+html[data-tsm-page="punch"] .tsm-vehicle-label {
+  margin-bottom: 3px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #6b7280;
+}
+
+html[data-tsm-page="punch"] .tsm-vehicle-value {
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: #111827;
+  overflow-wrap: anywhere;
+}
+
+html[data-tsm-page="punch"] .tsm-vehicle-none {
+  font-size: 16px;
+  font-weight: 400;
+  font-style: italic;
+  color: #9ca3af;
+}
+
 html[data-tsm-page="punch"] .tsm-punch-btn {
   width: 100%;
   margin-top: 28px;
@@ -3046,8 +3079,9 @@ html[data-tsm-page="login"] .version-info {
 // pager for the location (all-units) views. On the individual view it also
 // loads the site's own unit views for the month to show who is on each of
 // your shifts. On the login page it fits the card to the phone and remembers
-// the username. On the punch clock page it shows one big button and asks
-// before an early punch. On the memo pages shown at login it lays the list
+// the username. On the punch clock page it shows one big button, the vehicle
+// you are on once punched in, and asks before an early punch. On the memo
+// pages shown at login it lays the list
 // of unsigned memos, and each memo with its sign-off box, out as cards.
 //
 // State is kept in data attributes on <html> (data-tsm, data-tsm-mode,
@@ -3764,17 +3798,22 @@ html[data-tsm-page="login"] .version-info {
   // ---- punch clock page ----------------------------------------------------
 
   // One big button for whichever punch the site currently allows, a live
-  // clock and the shift list kept, the rest hidden. A punch more than
-  // EARLY_LIMIT_MS before the shift boundary asks first, because the site
-  // has no way back once it asks for a reason.
+  // clock, the shift list and the vehicle kept, the rest hidden. A punch
+  // more than EARLY_LIMIT_MS before the shift boundary asks first, because
+  // the site has no way back once it asks for a reason.
   function initPunchPage() {
     const form = document.getElementById("punchin_form");
     html.dataset.tsm = "on";
     html.dataset.tsmPage = "punch";
     html.dataset.tsmReady = "1";
 
+    // Two tables share the class: the shift list has label/value rows; the
+    // assignment the site adds once you are punched in (vehicle, equipment,
+    // radio) has one cell per row.
+    const tables = [...document.querySelectorAll("table.punchclock_shifts")];
+    const shiftTable = tables.find((t) => t.querySelector("tr > td + td")) || null;
     const kind = punchKind();
-    const shifts = readShifts();
+    const shifts = readShifts(shiftTable);
     const now = serverClock();
 
     const box = el("div", "tsm-punch");
@@ -3787,7 +3826,6 @@ html[data-tsm-page="login"] .version-info {
     const dateLine = el("div", "tsm-punch-date", fmtLongDate(now()));
 
     const shiftBox = el("div", "tsm-punch-shifts");
-    const shiftTable = document.querySelector("table.punchclock_shifts");
     if (shiftTable) {
       shortenShiftDates(shiftTable);
       shiftBox.append(shiftTable);
@@ -3798,7 +3836,10 @@ html[data-tsm-page="login"] .version-info {
     btn.className = `tsm-punch-btn tsm-punch-${kind || "none"}`;
     btn.textContent = kind === "out" ? "Punch Out" : "Punch In";
 
-    box.append(clock, dateLine, shiftBox, kind ? btn : el("div", "tsm-punch-note", "No punch is available right now."));
+    box.append(clock, dateLine, shiftBox);
+    const vehicle = vehicleCard();
+    if (vehicle) box.append(vehicle);
+    box.append(kind ? btn : el("div", "tsm-punch-note", "No punch is available right now."));
     // After login the site lands here with no menu in its header, so its
     // Continue button is the only way on; keep it as a small link.
     const cont = document.getElementById("continue");
@@ -3831,7 +3872,23 @@ html[data-tsm-page="login"] .version-info {
         lines: [`It's ${fmtTime(t)}. Your ${shiftNoun(relevant)} ${kind === "in" ? "starts" : "ends"} in ${fmtLead(check.lead)}.`, `Punch ${kind} anyway?`],
       }, go);
     });
-    diag.log(`punch clock page · ${kind ? "punch " + kind : "no punch"} available · ${shifts.length} shifts listed`);
+    diag.log(`punch clock page · ${kind ? "punch " + kind : "no punch"} available · ${shifts.length} shifts listed${vehicle ? " · vehicle " + vehicle.lastChild.textContent : ""}`);
+  }
+
+  // The assignment table's "<strong>Vehicle:</strong> A-27" cell as a card;
+  // its equipment and radio rows stay hidden with the rest of the form.
+  function vehicleCard() {
+    const strong = [...document.querySelectorAll("table.punchclock_shifts td > strong")].find((s) => /^vehicle:?$/i.test(tidy(s.textContent)));
+    if (!strong) return null;
+    const value = tidy([...strong.parentElement.childNodes].filter((n) => n !== strong).map((n) => n.textContent).join(" "));
+    const card = el("div", "tsm-punch-vehicle");
+    const val = el("div", "tsm-vehicle-value", value);
+    if (!value || /^-\s*none\s*-$/i.test(value)) {
+      val.classList.add("tsm-vehicle-none");
+      val.textContent = "none";
+    }
+    card.append(el("div", "tsm-vehicle-label", "Vehicle"), val);
+    return card;
   }
 
   // "11/04/2026 07:00 to 11/04/2026 19:00" -> "Nov 4 @ 07:00 — Nov 4 @ 19:00"
@@ -3847,13 +3904,15 @@ html[data-tsm-page="login"] .version-info {
     }
   }
 
-  // Which punch the site offers: its enabled control is an <img> with an
-  // onclick, the disabled one an <input type="image" disabled>.
+  // Which punch the site offers: its enabled control is a clickable <img>
+  // (an onclick, or the class its script binds), the disabled one an
+  // <input type="image" disabled>.
   function punchKind() {
     const usable = (id) => {
       const node = document.getElementById(id);
       if (!node || node.disabled || node.hasAttribute("disabled")) return false;
-      return node.tagName === "IMG" ? Boolean(node.getAttribute("onclick")) : true;
+      if (node.tagName !== "IMG") return true;
+      return Boolean(node.getAttribute("onclick")) || node.style.cursor === "pointer" || /\bpunch_(in|out)_link\b/.test(node.className);
     };
     const inOk = usable("punchin_img");
     const outOk = usable("punchout_img");
@@ -3879,12 +3938,12 @@ html[data-tsm-page="login"] .version-info {
     }, 8000);
   }
 
-  // "Last Shift / Current Shifts / Next Shift" rows: "MM/DD/YYYY HH:MM to
-  // MM/DD/YYYY HH:MM", possibly several per row.
-  function readShifts() {
+  // The shift table's "Last Shift / Current Shifts / Next Shift" rows:
+  // "MM/DD/YYYY HH:MM to MM/DD/YYYY HH:MM", possibly several per row.
+  function readShifts(table) {
     const out = [];
     const re = /(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})\s+to\s+(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})/g;
-    for (const tr of document.querySelectorAll("table.punchclock_shifts tr")) {
+    for (const tr of table ? table.querySelectorAll("tr") : []) {
       const cells = tr.querySelectorAll("td");
       if (cells.length < 2) {
         tr.classList.add("tsm-shift-head");

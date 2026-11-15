@@ -154,13 +154,19 @@ async function serveFixtures(context, blocked) {
         if (/\.html?$/i.test(path) && body.includes("tsm-topnav")) {
           body = Buffer.from(body.toString("utf8").replace(/<nav class="tsm-topnav"[^>]*>[\s\S]*?<\/nav>/, "").replace(/ data-tsm-chrome="on"/, ""), "utf8");
         }
-        // Punch page variants: "now" moves the server clock the page embeds;
-        // "punched=in" rewrites the page the way the site does once you are
-        // punched in (controls swapped, current shift filled in).
+        // Punch page variants: "now" moves the server clock the page embeds
+        // (a save without the site's scripts, as Chrome's MHT leaves it, gets
+        // a stand-in carrying the stamp); "punched=in" rewrites the page the
+        // way the site does once you are punched in (controls swapped,
+        // current shift filled in).
         if (url.searchParams.get("now") || url.searchParams.get("punched") === "in") {
           let html = body.toString("utf8");
           const now = url.searchParams.get("now");
-          if (now) html = html.replace(/moment\.unix\(\d+\)/, `moment.unix(${now})`);
+          if (now) {
+            html = /moment\.unix\(\d+\)/.test(html)
+              ? html.replace(/moment\.unix\(\d+\)/, `moment.unix(${now})`)
+              : html.replace(/<\/head>/i, `<script>/* server clock: moment.unix(${now}) */</script></head>`);
+          }
           if (url.searchParams.get("punched") === "in") {
             html = html
               .replace(/<img src="([^"]*)" class="punch_button" onclick="checkEmpQualified\(\); return false;" style="cursor: pointer;" name="punchin_img" id="punchin_img">/,
@@ -540,32 +546,43 @@ async function checkLoginPage(page, name, after) {
   await page.screenshot({ path: join(outDir, `${name}-after-full.png`), fullPage: true });
 }
 
-// Punch clock page: one big button, nothing else to scroll, and the
-// are-you-sure card before an early punch. The site's own flow ends in a
-// form submit (its break check is an AJAX call that is blocked here, and the
-// error path submits), so a submit listener records whether a punch went out.
-async function checkPunchPage(page, file) {
-  const load = async (params) => {
-    await page.goto(`${ORIGIN}/main.php?a=user:punchin&fixture=${encodeURIComponent(file)}${params}`, { waitUntil: "load", timeout: 60_000 });
-    await page.evaluate(() => {
-      // jQuery's .submit() ends in the native form.submit(), which fires no
-      // event; shadow the method so a punch is counted instead of navigating.
-      window.__tsmSubmits = 0;
-      const form = document.getElementById("punchin_form");
-      form.addEventListener("submit", (e) => { e.preventDefault(); window.__tsmSubmits += 1; });
-      Object.defineProperty(form, "submit", { value: () => { window.__tsmSubmits += 1; }, configurable: true });
-    });
-    await inject(page);
-    await page.waitForTimeout(400);
-  };
-  const state = () => page.evaluate(() => {
+// Loads a punch clock fixture with the add-on, counting form submits: the
+// site's own flow ends in a form submit (its break check is an AJAX call
+// that is blocked here, and the error path submits), and jQuery's .submit()
+// ends in the native form.submit(), which fires no event, so the method is
+// shadowed too.
+async function loadPunchPage(page, file, params) {
+  await page.goto(`${ORIGIN}/main.php?a=user:punchin&fixture=${encodeURIComponent(file)}${params}`, { waitUntil: "load", timeout: 60_000 });
+  await page.evaluate(() => {
+    window.__tsmSubmits = 0;
+    const form = document.getElementById("punchin_form");
+    form.addEventListener("submit", (e) => { e.preventDefault(); window.__tsmSubmits += 1; });
+    Object.defineProperty(form, "submit", { value: () => { window.__tsmSubmits += 1; }, configurable: true });
+  });
+  await inject(page);
+  await page.waitForTimeout(400);
+}
+
+// What the punch clock page shows: the button, the clock, the shift rows,
+// the assignment card, the site's leftovers and the confirm card.
+function punchState(page) {
+  return page.evaluate(() => {
     const vis = (el) => Boolean(el && el.offsetParent !== null);
     const buttons = [...document.querySelectorAll(".tsm-punch-btn")].filter(vis);
     const welcome = [...document.querySelectorAll("td")].find((td) => /successfully logged into/.test(td.textContent));
     const confirm = document.querySelector(".tsm-confirm");
     return {
       pageMode: document.documentElement.dataset.tsmPage,
-      buttons: buttons.map((b) => ({ text: b.textContent, disabled: b.disabled, width: Math.round(b.getBoundingClientRect().width), height: Math.round(b.getBoundingClientRect().height) })),
+      buttons: buttons.map((b) => ({ text: b.textContent, disabled: b.disabled, width: Math.round(b.getBoundingClientRect().width), height: Math.round(b.getBoundingClientRect().height), bottom: Math.round(b.getBoundingClientRect().bottom) })),
+      vehicle: (() => {
+        const card = document.querySelector(".tsm-punch-vehicle");
+        if (!vis(card)) return null;
+        const value = card.querySelector(".tsm-vehicle-value");
+        const r = card.getBoundingClientRect();
+        return { label: card.querySelector(".tsm-vehicle-label")?.textContent.trim(), value: value?.textContent.trim(), fontSize: value ? parseFloat(getComputedStyle(value).fontSize) : 0, left: Math.round(r.left), right: Math.round(r.right) };
+      })(),
+      text: document.body.innerText,
+      siteTablesShown: [...document.querySelectorAll("table.punchclock_shifts")].filter(vis).length,
       siteControls: ["punchin_img", "punchout_img"].filter((id) => vis(document.getElementById(id))).length + document.querySelectorAll("a.punch_out_link").length - [...document.querySelectorAll("a.punch_out_link")].filter((a) => !vis(a)).length,
       welcomeShown: vis(welcome),
       time: document.querySelector(".tsm-punch-time")?.textContent.trim(),
@@ -586,6 +603,13 @@ async function checkPunchPage(page, file) {
       loading: vis(document.getElementById("json_loading_dialog")),
     };
   });
+}
+
+// Punch clock page: one big button, nothing else to scroll, and the
+// are-you-sure card before an early punch.
+async function checkPunchPage(page, file) {
+  const load = (params) => loadPunchPage(page, file, params);
+  const state = () => punchState(page);
   const tapPunch = () => page.locator(".tsm-punch-btn").click();
 
   // As saved: punched out, next shift 11/06 07:00, server clock 11/04 20:54.
@@ -684,6 +708,74 @@ async function checkPunchPage(page, file) {
   if (st.confirm) fail("punch out 6 minutes early should not ask");
   if (st.submits !== 1) fail(`punch out at 18:54 should submit once, submitted ${st.submits}`);
   console.log("  punched in at 18:54: no card, punched out straight through");
+}
+
+// The punch clock page saved while punched in: Punch Out is the button,
+// above the fold, the shift list stays, the vehicle the site lists for the
+// shift is a card reading what the saved page said, and the equipment and
+// radio rows beside it stay hidden. Chrome's MHT save carries no scripts, so
+// the server clock is the stand-in the fixture server adds.
+async function checkPunchedInPage(page, file, name, source) {
+  const saved = Object.fromEntries([...source.matchAll(/<strong>(Vehicle|Equipment|Radio):<\/strong>\s*([^<]*)</g)].map((m) => [m[1], m[2].replace(/\s+/g, " ").trim()]));
+  if (Object.keys(saved).length !== 3) fail(`saved page lists ${Object.keys(saved).join(", ") || "nothing"} instead of vehicle, equipment and radio`);
+  const tapPunch = () => page.locator(".tsm-punch-btn").click();
+
+  // As saved: punched in at 11:54 on 11/14, current shift 10:00 to 18:00.
+  const t1154 = Math.floor(new Date(2026, 10, 14, 11, 54).getTime() / 1000);
+  await loadPunchPage(page, file, `&now=${t1154}`);
+  let st = await punchState(page);
+  if (st.pageMode !== "punch") fail("punched-in page not recognised as the punch page");
+  if (st.buttons.length !== 1 || st.buttons[0].text !== "Punch Out") fail(`punched in: expected one "Punch Out" button, got ${JSON.stringify(st.buttons)}`);
+  if (st.buttons[0] && (st.buttons[0].width < 300 || st.buttons[0].height < 60)) fail(`punch button is small: ${st.buttons[0].width}x${st.buttons[0].height}`);
+  if (st.buttons[0] && st.buttons[0].bottom > st.innerHeight) fail(`Punch Out is below the fold: ${st.buttons[0].bottom} > ${st.innerHeight}`);
+  if (st.siteControls) fail("the site's own punch controls are still visible");
+  if (st.welcomeShown) fail("welcome text still visible");
+  if (!st.timeShown || !/^11:54:0\d$/.test(st.time || "")) fail(`clock reads ${st.time}, expected the saved server time 11:54`);
+  const byLabel = Object.fromEntries(st.shiftRows.map((r) => [r.label.replace(/:$/, ""), r]));
+  if (st.shiftRows.length !== 3) fail(`expected 3 shift rows, got ${st.shiftRows.length}`);
+  if (byLabel["Last Shift"]?.value !== "Nov 13 @ 07:00 — Nov 13 @ 19:00") fail(`Last Shift reads "${byLabel["Last Shift"]?.value}"`);
+  if (byLabel["Current Shifts"]?.value !== "Nov 14 @ 10:00 — Nov 14 @ 18:00") fail(`Current Shifts reads "${byLabel["Current Shifts"]?.value}"`);
+  if (byLabel["Next Shift"]?.value !== "Nov 17 @ 07:00 — Nov 17 @ 19:00") fail(`Next Shift reads "${byLabel["Next Shift"]?.value}"`);
+  if (st.headShown) fail("'Scheduled Shifts' title still shown");
+  if (st.siteTablesShown !== 1) fail(`${st.siteTablesShown} site tables visible, expected the shift list only`);
+  if (!st.vehicle) fail("no vehicle card shown");
+  else {
+    if (st.vehicle.label !== "Vehicle" || st.vehicle.value !== saved.Vehicle) fail(`vehicle card reads "${st.vehicle.label} ${st.vehicle.value}", the page said "${saved.Vehicle}"`);
+    if (st.vehicle.fontSize < 22) fail(`vehicle is not prominent: ${st.vehicle.fontSize}px`);
+    if (st.vehicle.left < 16 || st.vehicle.right > VIEWPORT.width - 16) fail(`vehicle card is not within the phone's width: ${st.vehicle.left}-${st.vehicle.right}`);
+  }
+  const equipment = (saved.Equipment || "").split(/,\s*/)[0];
+  if (equipment && st.text.includes(equipment)) fail(`equipment "${equipment}" is still shown`);
+  if (/\b(Equipment|Radio)\b/.test(st.text)) fail("the equipment or radio row is still shown");
+  if (!st.continueShown) fail("Continue link missing on the punched-in page");
+  if (st.logoutShown) fail("Logout still visible");
+  if (st.scrollWidth > VIEWPORT.width) fail(`punched-in page overflows horizontally: ${st.scrollWidth}`);
+  console.log(`  punched in: ${st.buttons.map((b) => b.text).join("/")} · vehicle ${st.vehicle?.value} · page ${st.scrollHeight}px in ${st.innerHeight}px`);
+  await page.screenshot({ path: join(outDir, `${name}-after.png`) });
+  await page.screenshot({ path: join(outDir, `${name}-after-full.png`), fullPage: true });
+
+  // 6 hours before the shift ends: the card asks; "Not now" leaves the page as it was.
+  await tapPunch();
+  await page.waitForTimeout(200);
+  st = await punchState(page);
+  if (!st.confirm || !/It's 11:54\. Your current shift ends in 6 h 0[56] min\.Punch out anyway\?/.test(st.confirm.text) || st.confirm.yes !== "Yes") fail(`early punch out card: ${JSON.stringify(st.confirm)}`);
+  await page.screenshot({ path: join(outDir, `${name}-early-card.png`) });
+  if (st.confirm) await page.locator(".tsm-confirm-no").click();
+  await page.waitForTimeout(100);
+  st = await punchState(page);
+  if (st.confirm) fail("Not now did not close the card");
+  if (st.submits) fail("Not now still submitted the punch");
+
+  // 5 minutes before the end: no card; the button hands over to the site's
+  // control (inert in this save, which has no scripts) and shows it.
+  const t1755 = Math.floor(new Date(2026, 10, 14, 17, 55).getTime() / 1000);
+  await loadPunchPage(page, file, `&now=${t1755}`);
+  await tapPunch();
+  await page.waitForTimeout(200);
+  st = await punchState(page);
+  if (st.confirm) fail("punch out 5 minutes early should not ask");
+  if (st.buttons.length !== 1 || st.buttons[0].text !== "Punching out…" || !st.buttons[0].disabled) fail(`after the tap the button reads ${JSON.stringify(st.buttons)}`);
+  console.log("  punched in at 17:55: no card, handed to the site's control");
 }
 
 function fail(msg) {
@@ -1040,7 +1132,8 @@ for (const { file, asDispatch } of jobs) {
   console.log(`  after:  mode=${after.mode}, width ${after.scrollWidth}px, ${after.visibleDays} visible days, ${after.handlers} pickup handlers, blocked hosts: ${[...blocked].join(", ") || "none"}`);
 
   if (after.punchPage) {
-    await checkPunchPage(page, file);
+    if (/<input[^>]*id="punchin_img"[^>]*\bdisabled\b/.test(source)) await checkPunchedInPage(page, file, name, source);
+    else await checkPunchPage(page, file);
   } else if (after.overtimePage) {
     await checkOvertimePage(page, name, after);
   } else if (after.formPage) {

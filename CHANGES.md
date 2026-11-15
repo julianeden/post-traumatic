@@ -13,7 +13,7 @@ Phone widths only (820px and under), except the login username.
 - **Dispatch view** marks who is on right now, including last night's shifts that run past midnight, and names the positions Supervisor, Day, Eve, Night and Training.
 - **Work orders and checklists** are one column with full-width controls.
 - **Odometer** accepts any reading at or above the last one.
-- **Punch clock** is one big button. More than 7 minutes early asks first.
+- **Punch clock** is one big button, with your vehicle shown once you are punched in. More than 7 minutes early asks first.
 - **Overtime form** (after a late punch out) shows the shift and how late the punch was, with full-width fields.
 - **Memo sign-off** (the pages shown at login while a memo awaits your signature): the list of unsigned memos is a heading and a full-width link per memo, and each memo is a card under its subject and sender, with a full-width employee-number box and button. The quick links give way to the logo there, as the site gives those pages no menus.
 - **Dialogs** fit the phone.

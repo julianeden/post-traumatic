@@ -43,7 +43,8 @@ care about, e.g. the Individual Month View and the BLS Vehicle/Location view.
 Save the login page too, as a file called `login` (no extension), to exercise
 the username memory, and its two steps as `login1.html` (username) and
 `login2.html` (password) for the layout; the punch clock page as
-`punchClockPage.html`; and the memo pages the site shows at login as
+`punchClockPage.html` and, saved while punched in so it carries the vehicle
+table, as `punchedIn.html`; and the memo pages the site shows at login as
 `memoNotification.html` (the list of unsigned memos) and `memoAlert.html`
 (one memo with its sign-off box). A saved password step carries the typed
 password in its field's value attribute; blank it.
@@ -91,7 +92,9 @@ with the day chips and its shift card matches the day's own unit list, that
 the confirmation dialog fits the viewport, that a unit view (run once as itself and once standing in for the Dispatch view) carries seats across midnight and marks the hours alone, and that the punch clock page
 shows one button, does not scroll, asks before early punches (the fixture's
 server clock is moved and a punched-in state synthesised for the variants)
-and hands non-early punches to the site's handler, that the top bar has its
+and hands non-early punches to the site's handler, that the page saved while
+punched in shows Punch Out above the fold with the vehicle as a card and
+the equipment and radio rows hidden, that the top bar has its
 four buttons with working menus and the rest of the header hidden, and that
 the form pages fit the phone with full-width controls and an odometer field
 that keeps no upper limit even after a shift change, and that the overtime

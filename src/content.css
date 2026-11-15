@@ -2581,6 +2581,39 @@ html[data-tsm-page="punch"] .tsm-shift-empty td:last-child::before {
   font-style: italic;
 }
 
+/* the vehicle the site lists once you are punched in */
+html[data-tsm-page="punch"] .tsm-punch-vehicle {
+  padding: 12px 16px 14px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+}
+
+html[data-tsm-page="punch"] .tsm-vehicle-label {
+  margin-bottom: 3px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #6b7280;
+}
+
+html[data-tsm-page="punch"] .tsm-vehicle-value {
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: #111827;
+  overflow-wrap: anywhere;
+}
+
+html[data-tsm-page="punch"] .tsm-vehicle-none {
+  font-size: 16px;
+  font-weight: 400;
+  font-style: italic;
+  color: #9ca3af;
+}
+
 html[data-tsm-page="punch"] .tsm-punch-btn {
   width: 100%;
   margin-top: 28px;
