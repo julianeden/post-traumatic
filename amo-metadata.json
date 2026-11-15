@@ -11,7 +11,7 @@
   "version": {
     "license": "MIT",
     "release_notes": {
-      "en-US": "The login page fits the phone at both steps: the card within the screen, the field and button full width, the vendor banner gone. The list of unsigned memos shown at login is a heading and a full-width link per memo."
+      "en-US": "The punch clock page shows the vehicle for your shift once you are punched in."
     }
   }
 }
