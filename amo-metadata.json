@@ -11,7 +11,7 @@
   "version": {
     "license": "MIT",
     "release_notes": {
-      "en-US": "The punch clock page shows the vehicle for your shift once you are punched in."
+      "en-US": "The site's new floating Ask Compass button, which covered the schedule's Today button, is hidden on every page."
     }
   }
 }
