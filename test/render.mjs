@@ -905,6 +905,10 @@ for (const { file, asDispatch } of jobs) {
   // carries; naming it in the address makes a saved unit view count as Dispatch.
   const source = readFileSync(join(fixtures, file), "utf8");
   const dispatchId = asDispatch ? /template_id=(\d+)[^>]*>[^<]*Dispatch/.exec(source)?.[1] : null;
+  // Chrome's MHT save carries no scripts, inline handlers or hidden fields,
+  // so the site's form-action updater and its _csrf field are missing from
+  // such a page; the submit address and the token are not checked on one.
+  const scriptless = !/<script[\s>]/i.test(source);
   // a saved login page (either step) is served at the site's login address
   const isLogin = /id="loginApp"/.test(source);
   await page.goto(isLogin
@@ -916,6 +920,7 @@ for (const { file, asDispatch } of jobs) {
     handlers: document.querySelectorAll("span.hightlight[onclick]").length,
     days: document.querySelectorAll('table.month td[id^="day_"]').length,
     hasMonth: Boolean(document.querySelector("table.month")),
+    compass: Boolean(document.querySelector("ts-compass")),
   }));
   await page.screenshot({ path: join(outDir, `${name}-before.png`) });
 
@@ -1043,6 +1048,7 @@ for (const { file, asDispatch } of jobs) {
       barItems: [document.querySelector('button[title="All Menus"]'), ...document.querySelectorAll("#tsm-topnav .tsm-topbtn")]
         .filter((e) => e && e.offsetParent).map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.height)]; }),
       footerShown: Boolean(document.getElementById("footer")?.offsetParent),
+      compassShown: [...document.querySelectorAll("ts-compass")].some((el) => getComputedStyle(el).display !== "none"),
       punchPage: Boolean(document.getElementById("punchin_form")),
       formPage: html.dataset.tsmPage === "form" || html.dataset.tsmPage === "fleet",
       overtimePage: html.dataset.tsmPage === "overtime",
@@ -1052,6 +1058,26 @@ for (const { file, asDispatch } of jobs) {
     };
   });
   if (after.active && after.footerShown) fail("the copyright footer is still shown");
+  if (after.compassShown) fail("the site's Ask Compass button is still shown");
+
+  // The Ask Compass button goes at desktop widths too, where the rest of
+  // the add-on stays out of the way.
+  if (before.compass) {
+    const wide = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await serveFixtures(wide, new Set());
+    const p2 = await wide.newPage();
+    await p2.goto(`${ORIGIN}/main.php?a=user:schedule&fixture=${encodeURIComponent(file)}`, { waitUntil: "load", timeout: 60_000 });
+    await inject(p2);
+    await p2.waitForTimeout(300);
+    const d = await p2.evaluate(() => ({
+      active: document.documentElement.dataset.tsm === "on",
+      shown: [...document.querySelectorAll("ts-compass")].some((el) => getComputedStyle(el).display !== "none"),
+    }));
+    if (d.active) fail("add-on activated at desktop width");
+    if (d.shown) fail("the site's Ask Compass button is still shown at desktop width");
+    console.log("  Ask Compass button hidden at phone and desktop widths");
+    await wide.close();
+  }
 
   // The memo pages hide the quick links (the site gives them no menus);
   // their own checks cover the bar there.
@@ -1293,7 +1319,9 @@ for (const { file, asDispatch } of jobs) {
       return { hidden: document.getElementById("view_select").value, chosen: opt.value, submits: window.__tsmSubmits.slice() };
     });
     if (bls.hidden !== bls.chosen) fail("choosing a view did not update the page's own select");
-    if (bls.submits.length !== 1 || !bls.submits[0].includes("template_id=59")) fail(`view change did not submit to the BLS view: ${bls.submits.join(" | ")}`);
+    if (bls.submits.length !== 1) fail(`view change submitted the form ${bls.submits.length} times`);
+    else if (scriptless) console.log("  (saved without the site's scripts, so the submit address is not checked)");
+    else if (!bls.submits[0].includes("template_id=59")) fail(`view change did not submit to the BLS view: ${bls.submits[0]}`);
 
     // change the month
     const month = await page.evaluate(() => {
@@ -1381,7 +1409,7 @@ for (const { file, asDispatch } of jobs) {
     else {
       if (first.method !== "POST" || !/template_id=59\b/.test(first.url)) fail(`first unit-view request should POST to the BLS view, was ${first.method} ${first.url}`);
       const b = first.body || {};
-      if (!b._csrf || !b.cal_start_month || !b.cal_start_year) fail(`unit-view request is missing form fields: ${JSON.stringify(b)}`);
+      if ((!b._csrf && !scriptless) || !b.cal_start_month || !b.cal_start_year) fail(`unit-view request is missing form fields: ${JSON.stringify(b)}`);
       if (first.credentials !== "same-origin") fail("unit-view request does not send the session cookie");
     }
     for (const c of crew.cards) {

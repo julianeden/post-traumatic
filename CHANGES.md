@@ -1,6 +1,6 @@
 # Changes
 
-Phone widths only (820px and under), except the login username.
+Phone widths only (820px and under), except the login username and the hidden Ask Compass button.
 
 - **Top bar** on every page: calendar, work orders, checklists, punch clock. Alerts moves into the menu; logo, search, chat and the rest are hidden.
 - **Login** fits the phone at both steps (the username and the password), with the field and button full width and the vendor banner gone, and remembers your username.
@@ -17,4 +17,5 @@ Phone widths only (820px and under), except the login username.
 - **Overtime form** (after a late punch out) shows the shift and how late the punch was, with full-width fields.
 - **Memo sign-off** (the pages shown at login while a memo awaits your signature): the list of unsigned memos is a heading and a full-width link per memo, and each memo is a card under its subject and sender, with a full-width employee-number box and button. The quick links give way to the logo there, as the site gives those pages no menus.
 - **Dialogs** fit the phone.
+- **Ask Compass**, the site's floating assistant button, is gone from every page at every width.
 - **Privacy**: nothing leaves traumasoft.com.

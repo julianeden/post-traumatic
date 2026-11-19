@@ -49,7 +49,9 @@ table, as `punchedIn.html`; and the memo pages the site shows at login as
 (one memo with its sign-off box). A saved password step carries the typed
 password in its field's value attribute; blank it.
 Save pages with the add-on disabled: a page saved while it was running
-already contains its markup and is skipped.
+already contains its markup and is skipped. Any schedule page saved since
+the site grew its floating "Ask Compass" button (`scheduleCompass.html`,
+say) exercises the rule that hides it.
 
 The More Options sub-pages (follow Shift Substitutions, Shift Trades, Time
 Off and Pickup Shifts from the schedule) are the schedule page with that
@@ -62,7 +64,10 @@ folders into `test/fixtures` too).
 A page only a phone shows (the memo sign-off) can be saved there by Chrome
 as a single `.mht` file; `node test/mht.mjs "<saved>.mht" <folder>/<name>.html`
 unpacks it into the page and a `<name>_files` folder, the shape of a Firefox
-save, with the page's links to its stylesheets and images rewritten.
+save, with the page's links to its stylesheets and images rewritten. Such a
+save carries none of the site's scripts, inline handlers or hidden fields, so
+on a schedule page saved this way the harness does not check where a view
+change submits or that the unit-view request carries the `_csrf` token.
 
 To look at the result without the add-on installed (a page that only
 turns up now and then, say), `node test/preview.mjs <folder>/<name>.html`
@@ -105,8 +110,9 @@ wording, the memo sign-off page shows the memo as a card with its words
 unchanged, a full-width employee-number box and button that still post, and
 both show the logo in place of the quick links, and that the login page at
 either step keeps its card within the screen with the field and button full
-width and the vendor banner gone. Screenshots of every state land in
-`test/out/`.
+width and the vendor banner gone, and that the site's Ask Compass button has
+no box on any page that carries it, at desktop width too. Screenshots of
+every state land in `test/out/`.
 
 ## iPhone: the userscript build
 

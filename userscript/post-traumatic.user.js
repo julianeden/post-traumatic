@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Post-Traumatic
 // @namespace    https://github.com/julianeden/post-traumatic
-// @version      1.5.18
+// @version      1.5.19
 // @description  Makes the Traumasoft schedule usable on a phone: an agenda of your shifts with crew, a one-day pager with open-shift filters and a per-person calendar for the unit views, and a remembered login username.
 // @author       Julian Eden
 // @match        *://*.traumasoft.com/*
@@ -18,9 +18,19 @@
 // page as early as possible, before the document has a <head>.
 (() => {
   const css = `/* Post-Traumatic.
-   Every rule is scoped to html[data-tsm="on"], which content.js adds only on the
+   Every rule but the first is scoped to html[data-tsm="on"], which content.js adds only on the
    schedule calendar page at phone widths. html[data-tsm-mode="agenda"] is the
    "Individual Month View"; html[data-tsm-mode="location"] is a "Vehicle/Location" view. */
+
+/* ---------- Ask Compass ---------- */
+
+/* The site's floating "Ask Compass" assistant button, a <ts-compass> element
+   appended after the footer, covers the schedule's Today button. It goes on
+   every page at every width, so this rule alone is not scoped. */
+ts-compass,
+[data-testid="compass-host"] {
+  display: none !important;
+}
 
 /* ---------- page frame ---------- */
 
