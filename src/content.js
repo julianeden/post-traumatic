@@ -169,7 +169,7 @@
         diag.log(`signed-in name: ${name}`);
         pager.setUser(name);
       });
-      if (isDispatchView()) markOnNow(days);
+      if (isDispatchView()) markOnNow(month, days);
     } else {
       html.dataset.tsmMode = "agenda";
       addTodayButton(month);
@@ -1449,9 +1449,22 @@
 
   // ---- day cells ---------------------------------------------------------
 
+  // The cell for the current date: the clock against the month and year the
+  // page shows. The site's own "today" class is not used: it follows the
+  // server's clock, hours ahead of local time in the evening, and gives way
+  // to "selectedday" on the 1st of the month.
+  function findTodayCell(month, days) {
+    const monthSelect = document.getElementById("StartMonth");
+    const yearSelect = document.getElementById("StartYear");
+    if (!monthSelect || !yearSelect) return month.querySelector("td.today");
+    const now = new Date(serverClock()());
+    if (Number(monthSelect.value) !== now.getMonth() + 1 || Number(yearSelect.value) !== now.getFullYear()) return null;
+    return days.find((td) => td.id === `day_${now.getDate()}`) || null;
+  }
+
   function decorateDays(month, days, isLocation, dispatch) {
     const monthName = (month.querySelector("td.monthname")?.textContent || "").trim().split(/\s+/)[0] || "";
-    const todayCell = month.querySelector("td.today");
+    const todayCell = findTodayCell(month, days);
     let beforeToday = Boolean(todayCell);
 
     for (const td of days) {
@@ -1553,7 +1566,7 @@
   // Marks the dispatchers whose shift contains the current time, and keeps
   // the marks current. A shift that started yesterday and runs past midnight
   // counts too; the site lists it under yesterday, so today gets a note.
-  function markOnNow(days) {
+  function markOnNow(month, days) {
     const clock = serverClock();
     const onAt = (td, minutes) => [...td.querySelectorAll("tr.employee")].filter((tr) => {
       const range = parseRange(timeOf(tr));
@@ -1565,7 +1578,7 @@
       for (const tr of document.querySelectorAll("tr.tsm-on-now")) tr.classList.remove("tsm-on-now");
       for (const unit of document.querySelectorAll(".tsm-unit-on-now")) unit.classList.remove("tsm-unit-on-now");
       document.querySelector(".tsm-on-now-note")?.remove();
-      const todayIndex = days.findIndex((td) => td.classList.contains("today"));
+      const todayIndex = days.indexOf(findTodayCell(month, days));
       if (todayIndex < 0) return;
       const mark = (tr) => {
         tr.classList.add("tsm-on-now");
@@ -1689,7 +1702,7 @@
   // ---- agenda view (your own shifts) ------------------------------------
 
   function addTodayButton(month) {
-    const today = month.querySelector("td.today");
+    const today = month.querySelector("td.tsm-today");
     if (!today) return;
     const btn = document.createElement("button");
     btn.type = "button";

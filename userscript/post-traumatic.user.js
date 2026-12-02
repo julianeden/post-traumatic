@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Post-Traumatic
 // @namespace    https://github.com/julianeden/post-traumatic
-// @version      1.5.20
+// @version      1.5.21
 // @description  Makes the Traumasoft schedule usable on a phone: an agenda of your shifts with crew, a one-day pager with open-shift filters and a per-person calendar for the unit views, and a remembered login username.
 // @author       Julian Eden
 // @match        *://*.traumasoft.com/*
@@ -777,7 +777,7 @@ html[data-tsm-mode="agenda"] td[id^="day_"] {
 
 /* the Today button scrolls this row to the top; keep it clear of the
    fixed site header */
-html[data-tsm-mode="agenda"] td.today {
+html[data-tsm-mode="agenda"] td.tsm-today {
   scroll-margin-top: 56px;
 }
 
@@ -1730,16 +1730,23 @@ html[data-tsm-mode="location"] tr.unassigned-unavailable {
   color: #9ca3af !important;
 }
 
+/* The site's "<position> open" text is collapsed and the pill reads
+   "Open - Unavailable" on one line; the text itself stays for the scripts
+   that read it. */
 html[data-tsm-mode="location"] tr.unassigned-unavailable span.hightlight {
+  display: inline-block;
   padding: 4px 8px;
   border-radius: 6px;
   background: #eef0f3;
   color: #6b7280 !important;
-  font-size: 13px;
+  font-size: 0;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 html[data-tsm-mode="location"] tr.unassigned-unavailable span.hightlight::after {
-  content: " · unavailable";
+  content: "Open - unavailable";
+  font-size: 13px;
   font-weight: 400;
 }
 
@@ -3251,7 +3258,7 @@ html[data-tsm-page="login"] .version-info {
         diag.log(`signed-in name: ${name}`);
         pager.setUser(name);
       });
-      if (isDispatchView()) markOnNow(days);
+      if (isDispatchView()) markOnNow(month, days);
     } else {
       html.dataset.tsmMode = "agenda";
       addTodayButton(month);
@@ -4531,9 +4538,22 @@ html[data-tsm-page="login"] .version-info {
 
   // ---- day cells ---------------------------------------------------------
 
+  // The cell for the current date: the clock against the month and year the
+  // page shows. The site's own "today" class is not used: it follows the
+  // server's clock, hours ahead of local time in the evening, and gives way
+  // to "selectedday" on the 1st of the month.
+  function findTodayCell(month, days) {
+    const monthSelect = document.getElementById("StartMonth");
+    const yearSelect = document.getElementById("StartYear");
+    if (!monthSelect || !yearSelect) return month.querySelector("td.today");
+    const now = new Date(serverClock()());
+    if (Number(monthSelect.value) !== now.getMonth() + 1 || Number(yearSelect.value) !== now.getFullYear()) return null;
+    return days.find((td) => td.id === `day_${now.getDate()}`) || null;
+  }
+
   function decorateDays(month, days, isLocation, dispatch) {
     const monthName = (month.querySelector("td.monthname")?.textContent || "").trim().split(/\s+/)[0] || "";
-    const todayCell = month.querySelector("td.today");
+    const todayCell = findTodayCell(month, days);
     let beforeToday = Boolean(todayCell);
 
     for (const td of days) {
@@ -4635,7 +4655,7 @@ html[data-tsm-page="login"] .version-info {
   // Marks the dispatchers whose shift contains the current time, and keeps
   // the marks current. A shift that started yesterday and runs past midnight
   // counts too; the site lists it under yesterday, so today gets a note.
-  function markOnNow(days) {
+  function markOnNow(month, days) {
     const clock = serverClock();
     const onAt = (td, minutes) => [...td.querySelectorAll("tr.employee")].filter((tr) => {
       const range = parseRange(timeOf(tr));
@@ -4647,7 +4667,7 @@ html[data-tsm-page="login"] .version-info {
       for (const tr of document.querySelectorAll("tr.tsm-on-now")) tr.classList.remove("tsm-on-now");
       for (const unit of document.querySelectorAll(".tsm-unit-on-now")) unit.classList.remove("tsm-unit-on-now");
       document.querySelector(".tsm-on-now-note")?.remove();
-      const todayIndex = days.findIndex((td) => td.classList.contains("today"));
+      const todayIndex = days.indexOf(findTodayCell(month, days));
       if (todayIndex < 0) return;
       const mark = (tr) => {
         tr.classList.add("tsm-on-now");
@@ -4771,7 +4791,7 @@ html[data-tsm-page="login"] .version-info {
   // ---- agenda view (your own shifts) ------------------------------------
 
   function addTodayButton(month) {
-    const today = month.querySelector("td.today");
+    const today = month.querySelector("td.tsm-today");
     if (!today) return;
     const btn = document.createElement("button");
     btn.type = "button";

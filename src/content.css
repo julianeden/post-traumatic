@@ -758,7 +758,7 @@ html[data-tsm-mode="agenda"] td[id^="day_"] {
 
 /* the Today button scrolls this row to the top; keep it clear of the
    fixed site header */
-html[data-tsm-mode="agenda"] td.today {
+html[data-tsm-mode="agenda"] td.tsm-today {
   scroll-margin-top: 56px;
 }
 
@@ -1711,16 +1711,23 @@ html[data-tsm-mode="location"] tr.unassigned-unavailable {
   color: #9ca3af !important;
 }
 
+/* The site's "<position> open" text is collapsed and the pill reads
+   "Open - Unavailable" on one line; the text itself stays for the scripts
+   that read it. */
 html[data-tsm-mode="location"] tr.unassigned-unavailable span.hightlight {
+  display: inline-block;
   padding: 4px 8px;
   border-radius: 6px;
   background: #eef0f3;
   color: #6b7280 !important;
-  font-size: 13px;
+  font-size: 0;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 html[data-tsm-mode="location"] tr.unassigned-unavailable span.hightlight::after {
-  content: " · unavailable";
+  content: "Open - unavailable";
+  font-size: 13px;
   font-weight: 400;
 }
 

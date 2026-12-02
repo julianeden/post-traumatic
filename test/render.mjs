@@ -949,22 +949,34 @@ for (const { file, asDispatch } of jobs) {
     return true;
   });
 
-  // Standing in for Dispatch, a unit view gets a "today" (its second day) and
-  // a clock reading 06:00, so the on-now marks can be checked against the
-  // saved shifts.
+  // The add-on takes today from the clock and the month the page shows, so a
+  // saved calendar gets a clock inside its month: the day the site marked, at
+  // noon, or standing in for Dispatch its second day at 06:00. The site's own
+  // "today" class stays where the save left it, and must not be followed.
+  const clockDay = await page.evaluate((asDispatch) => {
+    const monthSel = document.getElementById("StartMonth");
+    const yearSel = document.getElementById("StartYear");
+    const days = [...document.querySelectorAll('table.month td[id^="day_"]')];
+    if (!monthSel || !yearSel || !days.length) return null;
+    const dispatchDay = asDispatch && days.length > 1 ? days[1] : null;
+    const cell = dispatchDay || days.find((td) => td.classList.contains("today")) || days[0];
+    const at = new Date(Number(yearSel.value), Number(monthSel.value) - 1, Number(cell.id.slice(4)), dispatchDay ? 6 : 12);
+    const s = document.createElement("script"); s.textContent = `/* harness clock */ moment.unix(${Math.floor(at.getTime() / 1000)})`;
+    document.body.append(s);
+    return cell.id;
+  }, asDispatch);
+  if (clockDay) console.log(`  clock set inside the saved month: today is ${clockDay}`);
+
+  // Standing in for Dispatch, the on-now marks are checked against the saved
+  // shifts on the clock's day (the second) and the night before.
   const onNowSetup = await page.evaluate((asDispatch) => {
     if (!asDispatch || !document.querySelector("table.month div.location")) return null;
     const days = [...document.querySelectorAll('table.month td[id^="day_"]')];
     if (days.length < 2) return null;
-    for (const td of days) td.classList.remove("today");
-    days[1].classList.add("today");
     // two headings worded the way the Dispatch view words them (typo and all)
     const heads = days[1].querySelectorAll("div.location");
     if (heads[0]) heads[0].textContent = "Commincation Supervisor (Commincation Supervisor)";
     if (heads[1]) heads[1].textContent = "Communications-Night (Communications-Night)";
-    const six = new Date(); six.setHours(6, 0, 0, 0);
-    const s = document.createElement("script"); s.textContent = `/* harness clock */ moment.unix(${Math.floor(six.getTime() / 1000)})`;
-    document.body.append(s);
     const range = (text) => { const m = /(\d{1,2}):(\d{2})\s*([ap])?m?\s*[-–]\s*(\d{1,2}):(\d{2})\s*([ap])?m?/i.exec(text || ""); if (!m) return null; const mins = (h, mi, ap) => ((ap ? (Number(h) % 12) + (ap.toLowerCase() === "p" ? 12 : 0) : Number(h)) * 60 + Number(mi)); const start = mins(m[1], m[2], m[3]); let end = mins(m[4], m[5], m[6]); if (end <= start) end += 1440; return { start, end }; };
     const rows = (td, at) => [...td.querySelectorAll("tr.employee")].filter((tr) => { const rg = range(tr.querySelector("td.timerange")?.textContent); return rg && rg.start <= at && at < rg.end; }).map((tr) => { tr.dataset.expectOnNow = "1"; return tr.querySelector("td.timerange").textContent.trim(); });
     return { today: rows(days[1], 360), yesterday: rows(days[0], 360 + 1440) };
@@ -1059,6 +1071,23 @@ for (const { file, asDispatch } of jobs) {
   });
   if (after.active && after.footerShown) fail("the copyright footer is still shown");
   if (after.compassShown) fail("the site's Ask Compass button is still shown");
+  // An open seat that cannot be taken is one pill reading "Open - unavailable".
+  if (after.mode === "location") {
+    const pills = await page.evaluate(() => [...document.querySelectorAll("tr.unassigned-unavailable span.hightlight")]
+      .filter((s) => s.offsetParent).map((s) => ({ h: Math.round(s.getBoundingClientRect().height), w: Math.round(s.getBoundingClientRect().width), label: getComputedStyle(s, "::after").content })));
+    const bad = pills.filter((p) => p.h > 26 || p.w < 60 || p.label !== '"Open - unavailable"');
+    if (bad.length) fail(`unavailable seat pills: ${JSON.stringify(bad.slice(0, 3))}`);
+    if (pills.length) {
+      console.log(`  unavailable seats: ${pills.length} pill(s) on one line, ${pills[0].w}×${pills[0].h}px`);
+      await page.locator("tr.unassigned-unavailable span.hightlight:visible").first().screenshot({ path: join(outDir, `${name}-unavailable-seat.png`) });
+    }
+  }
+
+  // Today follows the harness clock, not the class the site left on the save.
+  if (clockDay && after.active && before.hasMonth) {
+    const marked = await page.evaluate(() => [...document.querySelectorAll("table.month td.tsm-today")].map((td) => td.id));
+    if (JSON.stringify(marked) !== JSON.stringify([clockDay])) fail(`today is ${clockDay} by the clock, but the add-on marked ${marked.join(", ") || "no cell"}`);
+  }
 
   // The Ask Compass button goes at desktop widths too, where the rest of
   // the add-on stays out of the way.
@@ -1217,7 +1246,7 @@ for (const { file, asDispatch } of jobs) {
     if (marks.marked && !marks.badgeShown) fail("on-now rows are all hidden");
     console.log(`  on now at 06:00: ${onNowSetup.today.length} shift(s) today (${onNowSetup.today.slice(0, 3).join(", ")}) + ${onNowSetup.yesterday.length} since yesterday (${onNowSetup.yesterday.slice(0, 3).join(", ")}); note: ${marks.note.slice(0, 60) || "none"}`);
     await page.screenshot({ path: join(outDir, `${name}-on-now.png`) });
-    const unitOnNow = page.locator("table.month td.today .tsm-unit-on-now").first();
+    const unitOnNow = page.locator("table.month td.tsm-today .tsm-unit-on-now").first();
     if (await unitOnNow.count()) await unitOnNow.screenshot({ path: join(outDir, `${name}-on-now-row.png`) });
     await page.evaluate(() => window.scrollTo(0, 0));
   }
@@ -1271,7 +1300,7 @@ for (const { file, asDispatch } of jobs) {
     await page.locator(".tsm-fab").click();
     await page.waitForTimeout(900);
     const today = await page.evaluate(() => {
-      const td = document.querySelector("table.month td.today");
+      const td = document.querySelector("table.month td.tsm-today");
       const header = document.getElementById("ts_menus_menu_div")?.closest("[style*='fixed'], header, div") || null;
       return { top: Math.round(td.getBoundingClientRect().top), scrollY: Math.round(scrollY), maxScroll: Math.round(document.documentElement.scrollHeight - innerHeight) };
     });

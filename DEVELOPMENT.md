@@ -94,7 +94,7 @@ behind its button, that the Base dropdown lists the units' leading names and
 one base leaves only its units with the day chips recounted, that the
 person filter hides the right units, that the person calendar's dots agree
 with the day chips and its shift card matches the day's own unit list, that
-the confirmation dialog fits the viewport, that a unit view (run once as itself and once standing in for the Dispatch view) carries seats across midnight and marks the hours alone, and that the punch clock page
+the confirmation dialog fits the viewport, that a unit view (run once as itself and once standing in for the Dispatch view, with the harness clock set inside the saved month so today is known and the site's own today class is ignored) carries seats across midnight and marks the hours alone, and that the punch clock page
 shows one button, does not scroll, asks before early punches (the fixture's
 server clock is moved and a punched-in state synthesised for the variants)
 and hands non-early punches to the site's handler, that the page saved while
@@ -193,5 +193,9 @@ Add `--verbose` to see the add-on's console lines in the terminal.
   `table.shifts` per crew slot (`tr.employee`, `tr.unassigned` for a
   requestable open slot with an `onclick`, `tr.unassigned-unavailable` for an
   open slot you cannot take).
+- The site's `today` class on a day cell follows the server's clock (UTC: from
+  7 pm Eastern it sits on tomorrow) and is replaced by `selectedday` on the
+  1st of the month, so the add-on works today out from `#StartMonth`,
+  `#StartYear` and the clock instead, and marks it `tsm-today`.
 - The signed-in name is read from `#ts_menus_user_div` in the site header,
   which the site renders after load, so the add-on polls briefly for it.
