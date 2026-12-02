@@ -11,7 +11,7 @@
   "version": {
     "license": "MIT",
     "release_notes": {
-      "en-US": "The site's new floating Ask Compass button, which covered the schedule's Today button, is hidden on every page."
+      "en-US": "Today is now worked out from your phone's date, so the Dispatch view's on-now tags, the Today button and the day pager stay right in the evening and on the 1st of the month. Open seats you cannot take read Open - unavailable on one line."
     }
   }
 }
